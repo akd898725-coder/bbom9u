@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>서바이버 RPG</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', sans-serif;
+            color: #eee;
+            overflow: hidden;
+        }
+        #game-wrapper { position: relative; }
+        canvas {
+            display: block;
+            border: 2px solid #333;
+            border-radius: 4px;
+            background: #1a1a2e;
+        }
+        .hud {
+            position: absolute;
+            top: 10px; left: 10px; right: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none; z-index: 10;
+        }
+        .hud-left, .hud-right {
+            background: rgba(0,0,0,0.75);
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.8;
+        }
+        .minimap {
+            position: absolute;
+            bottom: 10px; right: 10px;
+            border: 1px solid #555;
+            border-radius: 4px;
+            background: rgba(0,0,0,0.6);
+            z-index: 10;
+        }
+</style>
+</head>
+<body>
+<div id="game-wrapper">
+<canvas id="game" width="900" height="650"></canvas>
+<canvas id="minimap" class="minimap" width="140" height="140"></canvas>
+<div class="hud">
+    <div class="hud-left">
+        <div>레벨: <strong id="hud-level">1</strong></div>
+        <div>경험치: <span id="hud-exp-text"></span></div>
+        <div class="bar-bg"><div class="bar-fill exp-fill" id="exp-bar"></div></div>
+        <div style="margin-top:4px;">HP:</div>
+        <div class="bar-bg"><div class="bar-fill hp-fill" id="hp-bar"></div></div>
+    </div>
+    <div class="hud-right">
+        <div>점수: <strong id="hud-score">0</strong></div>
+        <div>처치: <strong id="hud-kills">0</strong></div>
+        <div>무기: <strong id="hud-weapon">없음</strong></div>
+        <div>레이저: <strong id="hud-laser">0</strong></div>
+    </div>
+</div>
+
+<div class="level-up-msg" id="level-up-msg">레벨 업!</div>
+<div class="stat-msg" id="stat-msg"></div>
+<div class="weapon-msg" id="weapon-msg"></div>
+
+<div id="overlay-start" class="overlay">
+    <h1>서바이버 RPG</h1>
+    <p>넓은 맵에서 경험치 구슬을 먹어 레벨을 올리세요!<br>
+    레벨 5부터 무기가 드랍됩니다.<br>
+    레벨업 시 공격력/공격속도/이동속도가 랜덤 강화!<br>
+    레벨 10 이후 특수 아이템 드랍!</p>
+    <p style="font-size:12px;color:#888;">WASD: 이동 | 클릭: 공격 | R: 레이저 | 미니맵 우측 하단</p>
+    <button id="btn-start">게임 시작</button>
+    <div id="ranking-display" class="ranking-box"></div>
+</div>
+
+<div id="overlay-dead" class="overlay hidden">
+    <h1>사망</h1>
+    <div class="stats-summary" id="death-stats"></div>
+    <div style="margin-top:10px;">
+        <input type="text" id="name-input" placeholder="이름 입력" maxlength="10"
+            style="padding:8px 12px;border-radius:4px;border:1px solid #555;background:#222;color:#fff;font-size:14px;width:150px;">
+        <button id="btn-save-score" style="padding:8px 14px;margin-left:6px;border-radius:4px;border:none;background:#4a8a4a;color:#fff;cursor:pointer;">점수 저장</button>
+    </div>
+    <button id="btn-restart">다시 시작</button>
+    <div id="ranking-death" class="ranking-box"></div>
+</div>
+</div>
+
+<style>
+    .bar-bg {
+        width: 200px; height: 8px; background: #333;
+        border-radius: 4px; margin-top: 3px; overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 4px; transition: width 0.2s; }
+    .exp-fill { background: linear-gradient(90deg, #4caf50, #8bc34a); }
+    .hp-fill { background: linear-gradient(90deg, #f44336, #ff9800); }
+    .level-up-msg, .stat-msg, .weapon-msg {
+        position: absolute; left: 50%; transform: translateX(-50%);
+        font-weight: bold; pointer-events: none; opacity: 0;
+        transition: opacity 0.3s; z-index: 20;
+    }
+    .level-up-msg { top: 40%; font-size: 32px; color: #ffd700; text-shadow: 0 0 10px rgba(255,215,0,0.8); }
+    .stat-msg { top: 50%; font-size: 18px; color: #4fc3f7; text-shadow: 0 0 8px rgba(79,195,247,0.6); }
+    .weapon-msg { top: 58%; font-size: 20px; color: #ff6600; text-shadow: 0 0 8px rgba(255,100,0,0.6); }
+    .level-up-msg.show, .stat-msg.show, .weapon-msg.show { opacity: 1; }
+    .overlay {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.85);
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        gap: 10px; z-index: 50; border-radius: 4px;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h1 { font-size: 36px; color: #fff; }
+    .overlay p { font-size: 14px; color: #aaa; text-align: center; max-width: 380px; line-height: 1.6; }
+    .overlay button {
+        margin-top: 8px; padding: 10px 28px; font-size: 15px;
+        background: linear-gradient(135deg, #4a8a4a, #6aba6a);
+        color: #fff; border: none; border-radius: 6px; cursor: pointer;
+    }
+    .overlay button:hover { transform: scale(1.05); }
+    .stats-summary { font-size: 14px; color: #ccc; text-align: center; line-height: 1.8; }
+    .ranking-box {
+        margin-top: 12px; background: rgba(0,0,0,0.5); border: 1px solid #444;
+        border-radius: 8px; padding: 10px 16px; min-width: 250px; max-height: 180px;
+        overflow-y: auto; font-size: 12px; line-height: 1.8;
+    }
+    .ranking-box h4 { color: #ffd700; margin-bottom: 4px; font-size: 13px; }
+    .ranking-entry { display: flex; justify-content: space-between; color: #ccc; }
+    .ranking-entry.top { color: #ffd700; }
+</style>
+
+<script>
+// === WORLD CONFIG ===
+const VIEWPORT_W = 900, VIEWPORT_H = 650;
+const WORLD_W = 3000, WORLD_H = 3000; // Large world map
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const minimapCanvas = document.getElementById('minimap');
+const minimapCtx = minimapCanvas.getContext('2d');
+
+// Camera - follows player
+let camera = { x: 0, y: 0 };
+
+function updateCamera() {
+    // Smooth follow
+    const targetX = player.x - VIEWPORT_W / 2;
+    const targetY = player.y - VIEWPORT_H / 2;
+    camera.x += (targetX - camera.x) * 0.1;
+    camera.y += (targetY - camera.y) * 0.1;
+    // Clamp to world bounds
+    camera.x = Math.max(0, Math.min(WORLD_W - VIEWPORT_W, camera.x));
+    camera.y = Math.max(0, Math.min(WORLD_H - VIEWPORT_H, camera.y));
+}
+
+// Convert screen coords to world coords
+function screenToWorld(sx, sy) {
+    return { x: sx + camera.x, y: sy + camera.y };
+}
+// Convert world coords to screen coords
+function worldToScreen(wx, wy) {
+    return { x: wx - camera.x, y: wy - camera.y };
+}
+
+// DOM
+const hudLevel = document.getElementById('hud-level');
+const hudScore = document.getElementById('hud-score');
+const hudKills = document.getElementById('hud-kills');
+const hudWeapon = document.getElementById('hud-weapon');
+const hudLaser = document.getElementById('hud-laser');
+const expBar = document.getElementById('exp-bar');
+const hpBar = document.getElementById('hp-bar');
+const hudExpText = document.getElementById('hud-exp-text');
+const levelUpMsg = document.getElementById('level-up-msg');
+const statMsg = document.getElementById('stat-msg');
+const weaponMsg = document.getElementById('weapon-msg');
+const overlayStart = document.getElementById('overlay-start');
+const overlayDead = document.getElementById('overlay-dead');
+const deathStats = document.getElementById('death-stats');
+const btnStart = document.getElementById('btn-start');
+const btnRestart = document.getElementById('btn-restart');
+const btnSaveScore = document.getElementById('btn-save-score');
+const nameInput = document.getElementById('name-input');
+const rankingDisplay = document.getElementById('ranking-display');
+const rankingDeath = document.getElementById('ranking-death');
+
+// === Ranking ===
+function getRankings() {
+    try { return JSON.parse(localStorage.getItem('survivor_rankings') || '[]'); }
+    catch { return []; }
+}
+function saveRanking(name, scoreVal, level, kills) {
+    const rankings = getRankings();
+    rankings.push({ name, score: scoreVal, level, kills, date: new Date().toLocaleDateString() });
+    rankings.sort((a, b) => b.score - a.score);
+    if (rankings.length > 10) rankings.length = 10;
+    localStorage.setItem('survivor_rankings', JSON.stringify(rankings));
+    return rankings;
+}
+function renderRankings(container) {
+    const rankings = getRankings();
+    if (rankings.length === 0) {
+        container.innerHTML = '<h4>🏆 랭킹</h4><div style="color:#888;">기록 없음</div>';
+        return;
+    }
+    let html = '<h4>🏆 랭킹 TOP 10</h4>';
+    rankings.forEach((r, i) => {
+        const cls = i < 3 ? 'ranking-entry top' : 'ranking-entry';
+        html += `<div class="${cls}"><span>${i+1}. ${r.name} (Lv.${r.level})</span><span>${r.score}점</span></div>`;
+    });
+    container.innerHTML = html;
+}
+</script>
+
+<script>
+// === Game State ===
+let player, expOrbs, enemies, bullets, lasers, items, weaponDrop;
+let score, kills, gameRunning, lastEnemySpawn, animId;
+let keys = {};
+let mouseScreenX = 0, mouseScreenY = 0; // screen-space mouse
+let mouseWorldX = 0, mouseWorldY = 0;   // world-space mouse
+
+function expRequired(lv) { return 30 + lv * 25; }
+
+const WEAPONS = [
+    { name: '단검', damage: 15, speed: 8, color: '#aaa', size: 4, cooldown: 300 },
+    { name: '장검', damage: 25, speed: 7, color: '#ddd', size: 5, cooldown: 350 },
+    { name: '마법봉', damage: 45, speed: 10, color: '#aa44ff', size: 6, cooldown: 220 },
+    { name: '전설의 검', damage: 80, speed: 9, color: '#ffd700', size: 7, cooldown: 280 },
+];
+function getWeaponTier(lv) {
+    if (lv >= 20) return 3;
+    if (lv >= 13) return 2;
+    if (lv >= 8) return 1;
+    return 0;
+}
+
+function init() {
+    player = {
+        x: WORLD_W / 2, y: WORLD_H / 2, radius: 14,
+        hp: 100, maxHp: 100,
+        level: 1, exp: 0,
+        hasWeapon: false, weaponTier: 0, lastAttack: 0,
+        invincibleUntil: 0,
+        speed: 3.5,
+        damageBonus: 0,
+        cooldownBonus: 0,
+        laserCount: 0,
+    };
+    camera = { x: player.x - VIEWPORT_W/2, y: player.y - VIEWPORT_H/2 };
+    expOrbs = []; enemies = []; bullets = []; lasers = []; items = [];
+    weaponDrop = null;
+    score = 0; kills = 0;
+    gameRunning = true; lastEnemySpawn = 0;
+    // Scatter orbs around player initially
+    spawnExpOrbsAround(player.x, player.y, 15, 400);
+}
+
+function spawnExpOrbsAround(cx, cy, count, range) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 50 + Math.random() * range;
+        const ox = Math.max(30, Math.min(WORLD_W - 30, cx + Math.cos(angle) * dist));
+        const oy = Math.max(30, Math.min(WORLD_H - 30, cy + Math.sin(angle) * dist));
+        expOrbs.push({
+            x: ox, y: oy,
+            radius: 6 + Math.random() * 4,
+            value: 5 + Math.floor(Math.random() * 10),
+            pulse: Math.random() * Math.PI * 2,
+        });
+    }
+}
+
+function spawnEnemy() {
+    // Spawn around the viewport edges (offset from camera)
+    const margin = 80;
+    let x, y;
+    const side = Math.floor(Math.random() * 4);
+    switch (side) {
+        case 0: x = camera.x - margin; y = camera.y + Math.random() * VIEWPORT_H; break;
+        case 1: x = camera.x + VIEWPORT_W + margin; y = camera.y + Math.random() * VIEWPORT_H; break;
+        case 2: x = camera.x + Math.random() * VIEWPORT_W; y = camera.y - margin; break;
+        case 3: x = camera.x + Math.random() * VIEWPORT_W; y = camera.y + VIEWPORT_H + margin; break;
+    }
+    // Clamp to world
+    x = Math.max(20, Math.min(WORLD_W - 20, x));
+    y = Math.max(20, Math.min(WORLD_H - 20, y));
+
+    const tier = Math.min(4, Math.floor(player.level / 5));
+    const baseHp = 30 + tier * 30 + player.level * 8;
+    const baseSpeed = Math.max(0.5, 1.8 - tier * 0.3 + Math.random() * 0.3);
+    const baseDamage = 8 + tier * 6;
+    const expReward = 15 + tier * 12 + player.level * 4;
+    const colors = ['#e74c3c', '#e67e22', '#8e44ad', '#c0392b', '#2c3e50'];
+    const sizes = [13, 16, 20, 24, 28];
+
+    enemies.push({
+        x, y, radius: sizes[tier],
+        hp: baseHp, maxHp: baseHp,
+        speed: baseSpeed, damage: baseDamage,
+        expReward, color: colors[tier], tier, lastAttack: 0,
+    });
+}
+
+function spawnWeaponDrop() {
+    if (weaponDrop) return;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 100 + Math.random() * 150;
+    weaponDrop = {
+        x: Math.max(30, Math.min(WORLD_W-30, player.x + Math.cos(angle)*dist)),
+        y: Math.max(30, Math.min(WORLD_H-30, player.y + Math.sin(angle)*dist)),
+        radius: 12, tier: getWeaponTier(player.level), pulse: 0,
+    };
+}
+
+function spawnItem(type) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 80 + Math.random() * 200;
+    items.push({
+        x: Math.max(30, Math.min(WORLD_W-30, player.x + Math.cos(angle)*dist)),
+        y: Math.max(30, Math.min(WORLD_H-30, player.y + Math.sin(angle)*dist)),
+        radius: 10, type, pulse: 0, life: 600,
+    });
+}
+</script>
+
+<script>
+// === Update Logic ===
+function update(timestamp) {
+    if (!gameRunning) return;
+
+    // Move player in world space
+    let dx = 0, dy = 0;
+    if (keys['w'] || keys['W'] || keys['ArrowUp']) dy -= 1;
+    if (keys['s'] || keys['S'] || keys['ArrowDown']) dy += 1;
+    if (keys['a'] || keys['A'] || keys['ArrowLeft']) dx -= 1;
+    if (keys['d'] || keys['D'] || keys['ArrowRight']) dx += 1;
+    if (dx || dy) {
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+        player.x += dx * player.speed;
+        player.y += dy * player.speed;
+    }
+    // Clamp to world bounds
+    player.x = Math.max(player.radius, Math.min(WORLD_W - player.radius, player.x));
+    player.y = Math.max(player.radius, Math.min(WORLD_H - player.radius, player.y));
+
+    // Update camera
+    updateCamera();
+
+    // Update world-space mouse
+    const w = screenToWorld(mouseScreenX, mouseScreenY);
+    mouseWorldX = w.x; mouseWorldY = w.y;
+
+    // Collect exp orbs
+    for (let i = expOrbs.length - 1; i >= 0; i--) {
+        const orb = expOrbs[i];
+        orb.pulse += 0.05;
+        if (Math.hypot(player.x - orb.x, player.y - orb.y) < player.radius + orb.radius) {
+            gainExp(orb.value);
+            expOrbs.splice(i, 1);
+        }
+    }
+    // Keep orbs around player
+    if (expOrbs.length < 6) {
+        spawnExpOrbsAround(player.x, player.y, 10, 500);
+    }
+
+    // Collect weapon drop
+    if (weaponDrop) {
+        weaponDrop.pulse += 0.08;
+        if (Math.hypot(player.x - weaponDrop.x, player.y - weaponDrop.y) < player.radius + weaponDrop.radius) {
+            player.hasWeapon = true;
+            player.weaponTier = weaponDrop.tier;
+            weaponDrop = null;
+            showMsg(weaponMsg, `🗡️ ${WEAPONS[player.weaponTier].name} 획득!`);
+        }
+    }
+
+    // Collect items
+    for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        item.pulse += 0.06;
+        item.life--;
+        if (item.life <= 0) { items.splice(i, 1); continue; }
+        if (Math.hypot(player.x - item.x, player.y - item.y) < player.radius + item.radius) {
+            if (item.type === 'speed') {
+                player.speed += 0.5;
+                showMsg(statMsg, '⚡ 이동속도 +0.5!');
+            } else if (item.type === 'laser') {
+                player.laserCount++;
+                showMsg(statMsg, '💥 레이저 +1!');
+            }
+            items.splice(i, 1);
+        }
+    }
+
+    // Spawn enemies
+    const spawnRate = Math.max(600, 3000 - player.level * 150);
+    if (timestamp - lastEnemySpawn > spawnRate) {
+        spawnEnemy();
+        lastEnemySpawn = timestamp;
+    }
+
+    // Spawn items (level 10+)
+    if (player.level >= 10 && Math.random() < 0.003) {
+        spawnItem(Math.random() < 0.5 ? 'speed' : 'laser');
+    }
+
+    // Update enemies
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        const ex = player.x - e.x, ey = player.y - e.y;
+        const eDist = Math.hypot(ex, ey);
+        // Remove enemies too far from player (cleanup)
+        if (eDist > 1200) { enemies.splice(i, 1); continue; }
+        if (eDist > 0) { e.x += (ex / eDist) * e.speed; e.y += (ey / eDist) * e.speed; }
+        if (eDist < player.radius + e.radius && timestamp > player.invincibleUntil) {
+            player.hp -= e.damage;
+            player.invincibleUntil = timestamp + 500;
+            if (player.hp <= 0) { player.hp = 0; die(); return; }
+        }
+    }
+
+    // Update bullets (world space)
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx; b.y += b.vy; b.life--;
+        if (b.life <= 0) { bullets.splice(i, 1); continue; }
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            if (Math.hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
+                e.hp -= b.damage;
+                bullets.splice(i, 1);
+                if (e.hp <= 0) killEnemy(e, j);
+                break;
+            }
+        }
+    }
+
+    // Update lasers
+    for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        l.life--;
+        if (l.life <= 0) { lasers.splice(i, 1); continue; }
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            if (pointToLineDist(e.x, e.y, l.x1, l.y1, l.x2, l.y2) < e.radius + 4) {
+                e.hp -= l.damage;
+                if (e.hp <= 0) killEnemy(e, j);
+            }
+        }
+    }
+
+    // Weapon tier upgrade
+    if (player.hasWeapon) {
+        const newTier = getWeaponTier(player.level);
+        if (newTier > player.weaponTier) {
+            player.weaponTier = newTier;
+            showMsg(weaponMsg, `🗡️ ${WEAPONS[newTier].name}으로 강화!`);
+        }
+    }
+
+    // HP regen
+    if (player.hp < player.maxHp) player.hp = Math.min(player.maxHp, player.hp + 0.03);
+    updateHUD();
+}
+
+function killEnemy(e, idx) {
+    for (let k = 0; k < 3; k++) {
+        expOrbs.push({
+            x: e.x + (Math.random()-0.5)*30,
+            y: e.y + (Math.random()-0.5)*30,
+            radius: 7, value: Math.floor(e.expReward / 3),
+            pulse: Math.random() * Math.PI * 2,
+        });
+    }
+    enemies.splice(idx, 1);
+    kills++; score += 50 + e.tier * 40;
+}
+
+function pointToLineDist(px, py, x1, y1, x2, y2) {
+    const A = px-x1, B = py-y1, C = x2-x1, D = y2-y1;
+    const dot = A*C+B*D, lenSq = C*C+D*D;
+    let t = lenSq !== 0 ? Math.max(0, Math.min(1, dot/lenSq)) : 0;
+    return Math.hypot(px-(x1+t*C), py-(y1+t*D));
+}
+
+function gainExp(amount) {
+    player.exp += amount; score += amount;
+    const req = expRequired(player.level);
+    if (player.exp >= req) {
+        player.exp -= req;
+        player.level++;
+        player.maxHp = 100 + (player.level-1)*12;
+        player.hp = player.maxHp;
+        applyRandomStatBoost();
+        showMsg(levelUpMsg, `레벨 ${player.level} 달성!`);
+        if (player.level===5||player.level===8||player.level===13||player.level===20) spawnWeaponDrop();
+    }
+}
+
+function applyRandomStatBoost() {
+    const stat = Math.floor(Math.random()*3);
+    let msg = '';
+    if (stat===0) { player.damageBonus+=5; msg=`⚔️ 공격력 +5 (보너스: ${player.damageBonus})`; }
+    else if (stat===1) { player.cooldownBonus+=15; msg=`🏹 공격속도 증가! (쿨다운 -15ms)`; }
+    else { player.speed+=0.25; msg=`👟 이동속도 +0.25 (현재: ${player.speed.toFixed(2)})`; }
+    setTimeout(() => showMsg(statMsg, msg), 400);
+}
+
+function attack(timestamp) {
+    if (!player.hasWeapon || !gameRunning) return;
+    const weapon = WEAPONS[player.weaponTier];
+    const cd = Math.max(80, weapon.cooldown - player.cooldownBonus);
+    if (timestamp - player.lastAttack < cd) return;
+    player.lastAttack = timestamp;
+    const ddx = mouseWorldX - player.x, ddy = mouseWorldY - player.y;
+    const dist = Math.hypot(ddx, ddy);
+    if (dist === 0) return;
+    bullets.push({
+        x: player.x, y: player.y,
+        vx: (ddx/dist)*weapon.speed, vy: (ddy/dist)*weapon.speed,
+        radius: weapon.size, damage: weapon.damage + player.damageBonus,
+        color: weapon.color, life: 100,
+    });
+}
+
+function fireLaser() {
+    if (!gameRunning || player.laserCount <= 0) return;
+    player.laserCount--;
+    const ddx = mouseWorldX - player.x, ddy = mouseWorldY - player.y;
+    const dist = Math.hypot(ddx, ddy);
+    if (dist === 0) return;
+    const range = 1200;
+    lasers.push({
+        x1: player.x, y1: player.y,
+        x2: player.x+(ddx/dist)*range, y2: player.y+(ddy/dist)*range,
+        damage: 200 + player.level*10, life: 15, color: '#ff0',
+    });
+}
+
+function die() {
+    gameRunning = false;
+    deathStats.innerHTML = `최종 레벨: ${player.level}<br>점수: ${score}<br>처치: ${kills}`;
+    overlayDead.classList.remove('hidden');
+    renderRankings(rankingDeath);
+}
+</script>
+
+<script>
+// === Draw (with camera offset) ===
+function draw(timestamp) {
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+
+    // Draw world grid (only visible portion)
+    ctx.strokeStyle = 'rgba(50,50,80,0.2)';
+    ctx.lineWidth = 1;
+    const gridSize = 60;
+    const startX = Math.floor(camera.x / gridSize) * gridSize;
+    const startY = Math.floor(camera.y / gridSize) * gridSize;
+    for (let x = startX; x < camera.x + VIEWPORT_W + gridSize; x += gridSize) {
+        const sx = x - camera.x;
+        ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, VIEWPORT_H); ctx.stroke();
+    }
+    for (let y = startY; y < camera.y + VIEWPORT_H + gridSize; y += gridSize) {
+        const sy = y - camera.y;
+        ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(VIEWPORT_W, sy); ctx.stroke();
+    }
+
+    // World boundary indicator
+    ctx.strokeStyle = 'rgba(255,80,80,0.5)';
+    ctx.lineWidth = 3;
+    const bl = worldToScreen(0, 0);
+    const br = worldToScreen(WORLD_W, WORLD_H);
+    ctx.strokeRect(bl.x, bl.y, br.x - bl.x, br.y - bl.y);
+
+    // Exp orbs (only draw visible ones)
+    for (const orb of expOrbs) {
+        const s = worldToScreen(orb.x, orb.y);
+        if (s.x < -20 || s.x > VIEWPORT_W+20 || s.y < -20 || s.y > VIEWPORT_H+20) continue;
+        const glow = 0.6 + Math.sin(orb.pulse)*0.3;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, orb.radius + Math.sin(orb.pulse)*2, 0, Math.PI*2);
+        ctx.fillStyle = `rgba(100,255,100,${glow})`;
+        ctx.fill();
+        ctx.beginPath(); ctx.arc(s.x, s.y, orb.radius*0.4, 0, Math.PI*2);
+        ctx.fillStyle = '#fff'; ctx.fill();
+    }
+
+    // Items
+    for (const item of items) {
+        const s = worldToScreen(item.x, item.y);
+        if (s.x < -20 || s.x > VIEWPORT_W+20 || s.y < -20 || s.y > VIEWPORT_H+20) continue;
+        const sc = 1 + Math.sin(item.pulse)*0.15;
+        ctx.save(); ctx.translate(s.x, s.y); ctx.scale(sc, sc);
+        ctx.beginPath(); ctx.arc(0, 0, item.radius, 0, Math.PI*2);
+        ctx.fillStyle = item.type==='speed' ? 'rgba(0,200,255,0.6)' : 'rgba(255,255,0,0.6)';
+        ctx.fill();
+        ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff';
+        ctx.fillText(item.type==='speed' ? '⚡' : '💥', 0, 0);
+        ctx.restore();
+    }
+
+    // Weapon drop
+    if (weaponDrop) {
+        const s = worldToScreen(weaponDrop.x, weaponDrop.y);
+        const sc = 1 + Math.sin(weaponDrop.pulse)*0.2;
+        ctx.save(); ctx.translate(s.x, s.y); ctx.scale(sc, sc);
+        ctx.beginPath(); ctx.arc(0, 0, weaponDrop.radius, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,100,0,0.7)'; ctx.fill();
+        ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff'; ctx.fillText('🗡️', 0, 0);
+        ctx.restore();
+    }
+
+    // Lasers
+    for (const l of lasers) {
+        const s1 = worldToScreen(l.x1, l.y1);
+        const s2 = worldToScreen(l.x2, l.y2);
+        ctx.save();
+        ctx.globalAlpha = l.life / 15;
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 6 + (15 - l.life);
+        ctx.shadowColor = l.color; ctx.shadowBlur = 20;
+        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+        ctx.restore();
+    }
+
+    // Bullets
+    for (const b of bullets) {
+        const s = worldToScreen(b.x, b.y);
+        if (s.x < -20 || s.x > VIEWPORT_W+20 || s.y < -20 || s.y > VIEWPORT_H+20) continue;
+        ctx.beginPath(); ctx.arc(s.x, s.y, b.radius, 0, Math.PI*2);
+        ctx.fillStyle = b.color; ctx.fill();
+    }
+
+    // Enemies
+    for (const e of enemies) {
+        const s = worldToScreen(e.x, e.y);
+        if (s.x < -40 || s.x > VIEWPORT_W+40 || s.y < -40 || s.y > VIEWPORT_H+40) continue;
+        ctx.beginPath(); ctx.arc(s.x, s.y, e.radius, 0, Math.PI*2);
+        ctx.fillStyle = e.color; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(s.x-4, s.y-3, 3, 0, Math.PI*2); ctx.arc(s.x+4, s.y-3, 3, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath(); ctx.arc(s.x-4, s.y-3, 1.5, 0, Math.PI*2); ctx.arc(s.x+4, s.y-3, 1.5, 0, Math.PI*2); ctx.fill();
+        if (e.hp < e.maxHp) {
+            const bw = e.radius*2, bh = 4, bx = s.x-bw/2, by = s.y-e.radius-10;
+            ctx.fillStyle = '#333'; ctx.fillRect(bx, by, bw, bh);
+            ctx.fillStyle = '#e74c3c'; ctx.fillRect(bx, by, bw*(e.hp/e.maxHp), bh);
+        }
+    }
+
+    // Player
+    const ps = worldToScreen(player.x, player.y);
+    const inv = performance.now() < player.invincibleUntil;
+    ctx.globalAlpha = inv ? (Math.sin(performance.now()*0.02) > 0 ? 0.4 : 1) : 1;
+    ctx.beginPath(); ctx.arc(ps.x, ps.y, player.radius, 0, Math.PI*2);
+    const grad = ctx.createRadialGradient(ps.x, ps.y, 0, ps.x, ps.y, player.radius);
+    grad.addColorStop(0, '#6cf'); grad.addColorStop(1, '#36a');
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    if (player.hasWeapon) {
+        const weapon = WEAPONS[player.weaponTier];
+        const angle = Math.atan2(mouseScreenY - ps.y, mouseScreenX - ps.x);
+        const wx = ps.x + Math.cos(angle)*(player.radius+8);
+        const wy = ps.y + Math.sin(angle)*(player.radius+8);
+        ctx.beginPath(); ctx.arc(wx, wy, 5, 0, Math.PI*2);
+        ctx.fillStyle = weapon.color; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Draw minimap
+    drawMinimap();
+}
+
+function drawMinimap() {
+    const mw = minimapCanvas.width, mh = minimapCanvas.height;
+    minimapCtx.fillStyle = 'rgba(10,10,30,0.8)';
+    minimapCtx.fillRect(0, 0, mw, mh);
+
+    const scaleX = mw / WORLD_W, scaleY = mh / WORLD_H;
+
+    // World border
+    minimapCtx.strokeStyle = '#555';
+    minimapCtx.strokeRect(0, 0, mw, mh);
+
+    // Viewport rectangle
+    minimapCtx.strokeStyle = 'rgba(255,255,255,0.5)';
+    minimapCtx.strokeRect(
+        camera.x * scaleX, camera.y * scaleY,
+        VIEWPORT_W * scaleX, VIEWPORT_H * scaleY
+    );
+
+    // Enemies (red dots)
+    minimapCtx.fillStyle = '#f44';
+    for (const e of enemies) {
+        minimapCtx.fillRect(e.x*scaleX - 1, e.y*scaleY - 1, 2, 2);
+    }
+
+    // Exp orbs (green dots)
+    minimapCtx.fillStyle = '#4f4';
+    for (const orb of expOrbs) {
+        minimapCtx.fillRect(orb.x*scaleX, orb.y*scaleY, 1, 1);
+    }
+
+    // Player (white dot)
+    minimapCtx.fillStyle = '#fff';
+    minimapCtx.beginPath();
+    minimapCtx.arc(player.x*scaleX, player.y*scaleY, 3, 0, Math.PI*2);
+    minimapCtx.fill();
+
+    // Weapon drop
+    if (weaponDrop) {
+        minimapCtx.fillStyle = '#f80';
+        minimapCtx.beginPath();
+        minimapCtx.arc(weaponDrop.x*scaleX, weaponDrop.y*scaleY, 3, 0, Math.PI*2);
+        minimapCtx.fill();
+    }
+}
+</script>
+
+<script>
+function updateHUD() {
+    hudLevel.textContent = player.level;
+    hudScore.textContent = score;
+    hudKills.textContent = kills;
+    hudWeapon.textContent = player.hasWeapon ? WEAPONS[player.weaponTier].name : '없음';
+    hudLaser.textContent = player.laserCount;
+    expBar.style.width = (player.exp / expRequired(player.level) * 100) + '%';
+    hpBar.style.width = (player.hp / player.maxHp * 100) + '%';
+}
+
+function showMsg(el, text) {
+    el.textContent = text;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+// === Game Loop ===
+function gameLoop(ts) {
+    update(ts); draw(ts);
+    if (gameRunning) animId = requestAnimationFrame(gameLoop);
+}
+
+function startGame() {
+    init();
+    overlayStart.classList.add('hidden');
+    overlayDead.classList.add('hidden');
+    animId = requestAnimationFrame(gameLoop);
+}
+
+// === Input ===
+document.addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+    if (e.key === ' ') e.preventDefault();
+    if ((e.key === 'r' || e.key === 'R') && gameRunning) fireLaser();
+    if (e.key === 'Enter' && !gameRunning) startGame();
+});
+document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseScreenX = e.clientX - rect.left;
+    mouseScreenY = e.clientY - rect.top;
+});
+
+let attackInterval = null;
+canvas.addEventListener('mousedown', () => {
+    if (!gameRunning) return;
+    attack(performance.now());
+    attackInterval = setInterval(() => attack(performance.now()), 50);
+});
+document.addEventListener('mouseup', () => {
+    if (attackInterval) { clearInterval(attackInterval); attackInterval = null; }
+});
+
+btnStart.addEventListener('click', startGame);
+btnRestart.addEventListener('click', startGame);
+btnSaveScore.addEventListener('click', () => {
+    const name = nameInput.value.trim() || '익명';
+    saveRanking(name, score, player.level, kills);
+    renderRankings(rankingDeath);
+    btnSaveScore.disabled = true;
+    btnSaveScore.textContent = '저장됨!';
+});
+
+// Show rankings on start screen
+renderRankings(rankingDisplay);
+</script>
+</body>
+</html>
